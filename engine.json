@@ -1,0 +1,10 @@
+{
+  "_about": "The GridPin command-line archives of the release this action runs, with their SHA-256 from the release's SHA256SUMS. Kept equal to gridpin/sheets.json's release by the repository checks (tools/test_github_action.py).",
+  "release": "v0.12.0",
+  "base_url": "https://github.com/gridpin/gridpin/releases/download",
+  "archives": {
+    "Linux-X64": {"file": "gridpin-x86_64-unknown-linux-musl.tar.gz", "sha256": "dbcb7c0595be22b47c51257d34b4812d3ee87d3d0d4311e33a26ac2ba0d5b88f"},
+    "Linux-ARM64": {"file": "gridpin-aarch64-unknown-linux-musl.tar.gz", "sha256": "d76a4a66483a892137744222c293b9ac1ebb51b1548ec84cef2121021bdaf6a8"},
+    "macOS-ARM64": {"file": "gridpin-aarch64-apple-darwin.tar.gz", "sha256": "de349d316b27fa90b1c122899d3307b2930b2588277773f05f21cb88a9809624"}
+  }
+}

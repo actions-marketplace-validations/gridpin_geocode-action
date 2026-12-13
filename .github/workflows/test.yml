@@ -1,0 +1,99 @@
+name: test
+# The action on itself: three countries on each kind of runner, then the cases that must stop with a clear text.
+# A second run of this workflow takes the program and the files from the Actions cache (see the step "from the cache").
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  countries:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: rs
+        uses: ./
+        with:
+          file: tests/serbia.csv
+          country: rs
+      - id: nz
+        uses: ./
+        with:
+          file: tests/new-zealand.csv
+          country: New Zealand
+          column: street,city
+          output: out/new-zealand.csv
+      - id: be
+        uses: ./
+        with:
+          file: tests/belgium.csv
+          country: be
+          delimiter: ';'
+      - id: again
+        uses: ./
+        with:
+          file: tests/serbia.csv
+          country: rs
+          output: out/serbia-again.csv
+      - name: every row has a point, the second run did not download
+        shell: bash
+        env:
+          RS: ${{ steps.rs.outputs.rows }}/${{ steps.rs.outputs.found }}
+          NZ: ${{ steps.nz.outputs.rows }}/${{ steps.nz.outputs.found }}
+          BE: ${{ steps.be.outputs.rows }}/${{ steps.be.outputs.found }}
+        run: |
+          set -euo pipefail
+          for got in "$RS" "$NZ" "$BE"; do
+            echo "rows/found: $got"
+            [ "$got" = "3/3" ] || { echo "::error::expected 3/3, got $got"; exit 1; }
+          done
+          test -s tests/serbia.geocoded.csv && test -s out/new-zealand.csv && test -s tests/belgium.geocoded.csv
+          cmp tests/serbia.geocoded.csv out/serbia-again.csv
+          head -1 tests/serbia.geocoded.csv | grep -q '^id,address,gp_lat,gp_lon,gp_precision'
+
+  refusals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: files for the refusals
+        run: |
+          printf 'id,name\n1,Knez Mihailova 5\n' > no-address.csv
+          : > empty.csv
+          printf 'id,address\n' > header-only.csv
+          printf 'id,address\n1,"Knez Mihailova 5, Beograd"\n2,"Qqqq Wwww 999, Zzzz"\n' > one-bad-row.csv
+      - id: no_column
+        continue-on-error: true
+        uses: ./
+        with: {file: no-address.csv, country: rs}
+      - id: empty
+        continue-on-error: true
+        uses: ./
+        with: {file: empty.csv, country: rs}
+      - id: no_sheet
+        continue-on-error: true
+        uses: ./
+        with: {file: tests/serbia.csv, country: gb}
+      - id: weak_fails
+        continue-on-error: true
+        uses: ./
+        with: {file: one-bad-row.csv, country: rs, fail-on-weak: '0.1', output: bad.csv}
+      - id: header_only
+        uses: ./
+        with: {file: header-only.csv, country: rs}
+      - id: weak_default
+        uses: ./
+        with: {file: one-bad-row.csv, country: rs, output: bad2.csv}
+      - name: the refusals refused, the rest passed
+        shell: bash
+        env:
+          OUTCOMES: >-
+            ${{ steps.no_column.outcome }} ${{ steps.empty.outcome }} ${{ steps.no_sheet.outcome }}
+            ${{ steps.weak_fails.outcome }} ${{ steps.header_only.outputs.rows }} ${{ steps.weak_default.outputs.found }}
+        run: |
+          echo "$OUTCOMES"
+          [ "$OUTCOMES" = "failure failure failure failure 0 1" ]

@@ -1,0 +1,96 @@
+name: GridPin Geocode
+description: Add points to the addresses of a CSV file on the runner, with no API key and no address leaving the runner.
+author: GridPin maintainers
+branding:
+  icon: map-pin
+  color: blue
+
+inputs:
+  file:
+    description: Path of the CSV (or TSV) file with one address per row.
+    required: true
+  country:
+    description: Country of the addresses, as a two-letter code (de, fr, us, ...) or an English name.
+    required: true
+  column:
+    description: The address column, or several joined with ", " (street,city,postcode). Default - the one column named address, query or q.
+    required: false
+    default: ''
+  delimiter:
+    description: Field delimiter of the input, one character or tab. Default - comma for .csv, tab for .tsv.
+    required: false
+    default: ''
+  output:
+    description: Where to write the file with the answer columns. Default - <name>.geocoded.csv next to the input.
+    required: false
+    default: ''
+  fail-on-weak:
+    description: Fail the step when the share of weak or unanswered rows is over this value (0 to 1, e.g. 0.05). Empty - never fail on answers.
+    required: false
+    default: ''
+  cache:
+    description: Keep the program and the country file in the Actions cache between runs (true or false).
+    required: false
+    default: 'true'
+
+outputs:
+  output:
+    description: Path of the file with the answer columns.
+    value: ${{ steps.plan.outputs.output }}
+  rows:
+    description: Number of data rows.
+    value: ${{ steps.summary.outputs.rows }}
+  found:
+    description: Rows with a point.
+    value: ${{ steps.summary.outputs.found }}
+  weak:
+    description: Rows with a weak answer (check before use).
+    value: ${{ steps.summary.outputs.weak }}
+
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: bash
+      env:
+        INPUT_FILE: ${{ inputs.file }}
+        INPUT_COUNTRY: ${{ inputs.country }}
+        INPUT_OUTPUT: ${{ inputs.output }}
+        INPUT_FAIL_ON_WEAK: ${{ inputs.fail-on-weak }}
+      run: python3 "$GITHUB_ACTION_PATH/scripts/gp.py" plan
+
+    - if: inputs.cache == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ steps.plan.outputs.dir }}
+        key: ${{ steps.plan.outputs.key }}
+
+    - shell: bash
+      env:
+        INPUT_COUNTRY: ${{ inputs.country }}
+        PLAN_DIR: ${{ steps.plan.outputs.dir }}
+        PLAN_SHEET: ${{ steps.plan.outputs.sheet }}
+        PLAN_PROGRAM: ${{ steps.plan.outputs.program }}
+      run: python3 "$GITHUB_ACTION_PATH/scripts/gp.py" fetch
+
+    - shell: bash
+      env:
+        INPUT_FILE: ${{ inputs.file }}
+        INPUT_COLUMN: ${{ inputs.column }}
+        INPUT_DELIMITER: ${{ inputs.delimiter }}
+        PLAN_SHEET: ${{ steps.plan.outputs.sheet }}
+        PLAN_PROGRAM: ${{ steps.plan.outputs.program }}
+        PLAN_OUTPUT: ${{ steps.plan.outputs.output }}
+      run: |
+        set -euo pipefail
+        args=(batch "$PLAN_SHEET" "$INPUT_FILE" "$PLAN_OUTPUT" --quiet)
+        if [ -n "$INPUT_COLUMN" ]; then args+=(--column "$INPUT_COLUMN"); fi
+        if [ -n "$INPUT_DELIMITER" ]; then args+=(--delimiter "$INPUT_DELIMITER"); fi
+        "$PLAN_PROGRAM" "${args[@]}" || { echo "::error title=gridpin-geocode::gridpin batch stopped: the reason is in the line above"; exit 1; }
+
+    - id: summary
+      shell: bash
+      env:
+        INPUT_FAIL_ON_WEAK: ${{ inputs.fail-on-weak }}
+        PLAN_OUTPUT: ${{ steps.plan.outputs.output }}
+      run: python3 "$GITHUB_ACTION_PATH/scripts/gp.py" summary
